@@ -45,6 +45,9 @@ def multi_choice_selector() -> type[list[Choice]]:
         "one": "One",
         "two": "Two",
         "three": "Three",
+        "four": "Founr",
+        "five": "Five",
+        "six": "Six",
     }
     return choice_list(
         Choice("E2EMultiChoiceEnum", zip(choices.keys(), choices.items())),  # type: ignore
