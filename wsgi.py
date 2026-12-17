@@ -15,6 +15,7 @@
 from orchestrator.core import OrchestratorCore
 from orchestrator.core.settings import AppSettings
 
+import celery_worker  # noqa: F401  Side-effects: initialises Celery for EXECUTOR=celery
 import db  # noqa: F401  Side-effects: registers CustomerTable with ALL_DB_MODELS
 import products  # noqa: F401  Side-effects
 import workflows  # noqa: F401  Side-effects

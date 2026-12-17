@@ -29,6 +29,41 @@ x-netbox: &netbox
     - netbox-media-files:/opt/netbox/netbox/media:z
     - ./docker/netbox/data.json:/etc/netbox/data.json
 
+# Shared by the API (orchestrator) and the Celery worker (orchestrator-worker).
+x-orchestrator: &orchestrator
+  # Keep this tag in sync with the orchestrator-core pin in pyproject.toml:
+  # the image ships a preinstalled venv, and running `db upgrade heads` with
+  # a newer image against a database used by the pinned version (or vice
+  # versa) leaves alembic revisions the other version cannot resolve.
+  # The -mcp-celery suffix matches the extras in pyproject.toml.
+  image: ${ORCH_BACKEND_TAG:-ghcr.io/workfloworchestrator/orchestrator-core:5.6.0-mcp-celery}
+  env_file:
+    - ./docker/orchestrator/orchestrator.env
+    - path: ./docker/overrides/orchestrator/orchestrator.env
+      required: false
+  environment:
+    LSO_ENABLED: ${LSO_ENABLED:-False}
+  volumes:
+    - ./db:/home/orchestrator/db
+    - ./workflows:/home/orchestrator/workflows
+    - ./products:/home/orchestrator/products
+    - ./migrations:/home/orchestrator/migrations
+    - ./docker:/home/orchestrator/etc
+    - ./main.py:/home/orchestrator/main.py
+    - ./wsgi.py:/home/orchestrator/wsgi.py
+    - ./celery_worker.py:/home/orchestrator/celery_worker.py
+    - ./settings.py:/home/orchestrator/settings.py
+    - ./graphql_utils:/home/orchestrator/graphql_utils
+    - ./utils:/home/orchestrator/utils
+    - ./services:/home/orchestrator/services
+    - ./pyproject.toml:/home/orchestrator/pyproject.toml
+    - ./uv.lock:/home/orchestrator/uv.lock
+    - ./alembic.ini:/home/orchestrator/alembic.ini
+    - ./translations:/home/orchestrator/translations
+    - ./templates:/home/orchestrator/templates
+    - ./docker/orchestrator/.bashrc:/home/orchestrator/.bashrc
+    - ${CORE_DIR:-./docker/overrides/orchestrator-core}:/home/orchestrator/orchestrator-core
+
 # Published ports bind to the host loopback (127.0.0.1) by default, so the
 # services are only reachable from this machine. Several of them ship without
 # authentication or with well-known credentials, and on Linux published ports
@@ -183,42 +218,13 @@ services:
         condition: service_started
 
   orchestrator:
+    <<: *orchestrator
     container_name: orchestrator
-    # Keep this tag in sync with the orchestrator-core pin in pyproject.toml:
-    # the image ships a preinstalled venv, and running `db upgrade heads` with
-    # a newer image against a database used by the pinned version (or vice
-    # versa) leaves alembic revisions the other version cannot resolve.
-    image: ${ORCH_BACKEND_TAG:-ghcr.io/workfloworchestrator/orchestrator-core:5.6.0}
-    env_file:
-      - ./docker/orchestrator/orchestrator.env
-      - path: ./docker/overrides/orchestrator/orchestrator.env
-        required: false
-    environment:
-      LSO_ENABLED: ${LSO_ENABLED:-False}
     ports:
       - "${BIND_ADDRESS_ORCHESTRATOR:-127.0.0.1}:8080:8080"
       - "${BIND_ADDRESS_ORCHESTRATOR_DEBUGPY:-127.0.0.1}:5678:5678" #Enable Python debugger
     expose:
       - 5678 #Enable Python debugger
-    volumes:
-      - ./db:/home/orchestrator/db
-      - ./workflows:/home/orchestrator/workflows
-      - ./products:/home/orchestrator/products
-      - ./migrations:/home/orchestrator/migrations
-      - ./docker:/home/orchestrator/etc
-      - ./main.py:/home/orchestrator/main.py
-      - ./wsgi.py:/home/orchestrator/wsgi.py
-      - ./settings.py:/home/orchestrator/settings.py
-      - ./graphql_utils:/home/orchestrator/graphql_utils
-      - ./utils:/home/orchestrator/utils
-      - ./services:/home/orchestrator/services
-      - ./pyproject.toml:/home/orchestrator/pyproject.toml
-      - ./uv.lock:/home/orchestrator/uv.lock
-      - ./alembic.ini:/home/orchestrator/alembic.ini
-      - ./translations:/home/orchestrator/translations
-      - ./templates:/home/orchestrator/templates
-      - ./docker/orchestrator/.bashrc:/home/orchestrator/.bashrc
-      - ${CORE_DIR:-./docker/overrides/orchestrator-core}:/home/orchestrator/orchestrator-core
     entrypoint: ["/home/orchestrator/etc/orchestrator/entrypoint.sh"]
     depends_on:
       postgres:
@@ -234,6 +240,29 @@ services:
       interval: 5s
       retries: 20
       test: /home/orchestrator/etc/orchestrator/is_healthy.py
+
+  orchestrator-worker:
+    <<: *orchestrator
+    container_name: orchestrator-worker
+    entrypoint: ["/home/orchestrator/etc/orchestrator/entrypoint.sh", "worker"]
+    # Only the API runs migrations and rebuilds the search indexes; the worker must wait until
+    # those are done before it starts consuming tasks.
+    depends_on:
+      orchestrator:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      embeddings:
+        condition: service_healthy
+        required: false
+    healthcheck:
+      start_period: 30s
+      timeout: 10s
+      interval: 15s
+      retries: 10
+      test: python /home/orchestrator/etc/orchestrator/is_worker_healthy.py
 
   lso:
     container_name: orchestrator-lso

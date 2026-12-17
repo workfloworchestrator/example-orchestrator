@@ -12,6 +12,27 @@ This directory configures the orchestrator service through:
 
 You can override the orchestrator's environment variables as described in `./docker/overrides/configuration.md`.
 
+`EXECUTOR=celery` (the default) splits the application into two services: `orchestrator` handles the
+REST/GraphQL/websocket API and enqueues processes, and `orchestrator-worker` executes them. Both use
+the same environment file, so overrides apply to both.
+
+### Celery worker
+
+The worker listens on all four orchestrator-core queues by default:
+
+```dotenv
+WORKER_QUEUES=new_tasks,resume_tasks,new_workflows,resume_workflows
+WORKER_CONCURRENCY=2
+WORKER_LOG_LEVEL=INFO
+```
+
+The worker does not hot-reload code; recreate `orchestrator-worker` after changing workflows,
+products or services:
+
+```sh
+docker compose up -d --force-recreate orchestrator-worker
+```
+
 ### Search and Embeddings
 
 The default configuration is set up to provide structured/fuzzy search without the need for embeddings.
@@ -58,7 +79,7 @@ You can also make changes to pyproject.toml/uv.lock or entrypoint.sh (in this fo
 To test the changes from step 2, run:
 
 ```
-docker compose up -d --force-recreate orchestrator
+docker compose up -d --force-recreate orchestrator orchestrator-worker
 ```
 
 Inspect the results in your other terminal where `docker compose up` is running.

@@ -98,7 +98,8 @@ Make sure you have docker installed and run:
 docker compose up
 ```
 
-This will start the `orchestrator`, `orchestrator-ui`, `netbox`, `federation`, `postgres` and `redis`.
+This will start the `orchestrator` API, its `orchestrator-worker` Celery worker, `orchestrator-ui`,
+`netbox`, `federation`, `postgres` and `redis`.
 
 To access the new v2 `orchestrator-ui`, point your browser to:
 
