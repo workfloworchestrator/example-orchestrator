@@ -4,14 +4,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-An example implementation on top of [orchestrator-core](https://workfloworchestrator.org/orchestrator-core/) (WFO), pinned in `pyproject.toml` (`orchestrator-core[mcp]`). It models a virtual NREN: nodes, core links, customer ports, L2VPNs, NSISTP and NSIP2P, provisioned into NetBox (the IMS) and optionally into devices through LSO/Ansible. Python is pinned to 3.13 to match the orchestrator-core Docker image.
+An example implementation on top of [orchestrator-core](https://workfloworchestrator.org/orchestrator-core/) (WFO), pinned in `pyproject.toml` (`orchestrator-core[mcp,celery]`). It models a virtual NREN: nodes, core links, customer ports, L2VPNs, NSISTP and NSIP2P, provisioned into NetBox (the IMS) and optionally into devices through LSO/Ansible. Python is pinned to 3.13 to match the orchestrator-core Docker image. Workflows run in a Celery worker (`orchestrator-worker`) by default; the API only accepts and enqueues processes.
 
 ## Commands
 
 The app is meant to run in Docker Compose; there is no local "run the server" workflow outside it.
 
 ```bash
-docker compose up                                        # orchestrator :8080, UI :3000, netbox :8000 (admin/admin), federation :4000, postgres, redis
+docker compose up                                        # orchestrator API :8080, orchestrator-worker, UI :3000, netbox :8000 (admin/admin), federation :4000, postgres, redis
 COMPOSE_PROFILES=lso LSO_ENABLED=True docker compose up  # + LSO with the Ansible playbooks in ansible/
 COMPOSE_PROFILES=agents docker compose up -d             # + AI agent stack (needs AGENT_MODEL/AGENT_API_KEY in root .env)
 
@@ -22,7 +22,7 @@ uv run pytest tests/e2e/test_showcase.py::<test_name>    # single test
 uv run pytest tests/e2e --headed --slowmo 250            # debug; add --system-browser on Fedora
 ```
 
-The orchestrator container's entrypoint (`docker/orchestrator/entrypoint.sh`) runs `uv sync`, `python main.py db upgrade heads`, rebuilds the search indexes (`python main.py index ...`), then starts uvicorn with `--reload`, so code edits hot-reload. The WFO CLI is `python main.py` (run it inside the container, e.g. `docker compose exec orchestrator python main.py db ...`).
+The orchestrator container's entrypoint (`docker/orchestrator/entrypoint.sh`) runs `uv sync`, `python main.py db upgrade heads`, rebuilds the search indexes (`python main.py index ...`), then starts uvicorn with `--reload`, so code edits hot-reload. The same script with the `worker` argument starts the Celery worker instead (`python -m celery -A celery_worker worker ...`) and skips migrations/indexing; the worker does not hot-reload, so recreate it after code changes. The WFO CLI is `python main.py` (run it inside the container, e.g. `docker compose exec orchestrator python main.py db ...`).
 
 CI (`.github/workflows/ci.yml`) runs pre-commit, then brings up the full stack, fails if any service is unhealthy **or if any compose log line contains "error"** (excluding `uvicorn.error`), then runs the e2e tests. `UV_LOCKED=true` in CI, so `uv.lock` must be up to date.
 
@@ -32,11 +32,12 @@ Ruff: line length 120, rules `F` + `I` only, relative imports banned.
 
 The code follows the WFO standard layout (explained at length in README.md); the non-obvious parts are how pieces get wired together.
 
-**Entry points and registration by import side effect.** `wsgi.py` (API) and `main.py` (CLI) import `db`, `products` and (API only) `workflows` purely for side effects:
+**Entry points and registration by import side effect.** `wsgi.py` (API), `main.py` (CLI) and `celery_worker.py` (worker) import `db`, `products` and `workflows` purely for side effects:
 - `products/__init__.py` maps every product *name* (e.g. `"core link 10G"`) to its product type class in `SUBSCRIPTION_MODEL_REGISTRY`.
 - `workflows/__init__.py` registers every workflow with `LazyWorkflowInstance("workflows.<product>.<file>", "<workflow_name>")`.
 - `db/models.py` registers the custom `CustomerTable`.
 - `graphql_utils/` adds custom GraphQL models and the federation subscription interface, registered in `wsgi.py`.
+- `celery_worker.py` initialises Celery and the websocket broadcaster, and is imported by `wsgi.py`/`main.py` so `initialise_celery()` registers the tasks in the API process. The worker uses `EXECUTOR=celery` and listens on `new_tasks,resume_tasks,new_workflows,resume_workflows`.
 
 **Adding a product or workflow touches several places that must agree:** the domain model in `products/`, the registry entry in `products/__init__.py`, the workflow modules plus `LazyWorkflowInstance` lines, an Alembic migration in `migrations/versions/schema/` that inserts the product/product blocks/fixed inputs/workflows into the DB (names and `product_type` must match the registry and the class), and GUI labels in `translations/en-GB.json`. `templates/*.yaml` are the configs for orchestrator-core's `generate` CLI, which scaffolds all of this. Migrations use orchestrator-core's multiple-heads setup (`alembic.ini`, filenames `YYYY-MM-DD_<rev>_<slug>.py`); look at an existing one before writing a new one.
 

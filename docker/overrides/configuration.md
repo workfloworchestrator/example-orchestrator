@@ -7,6 +7,7 @@ Some configuration options for the docker compose services can be overridden.
 For each service you can create a `<service>.env` file to override certain variables, see `docker-compose.yml` for the expected filenames.
 
 For example to set/change orchestrator variables, create the file in `docker/overrides/orchestrator/orchestrator.env`.
+The `orchestrator` API and `orchestrator-worker` Celery worker share this file.
 
 ## Custom orchestrator-core
 

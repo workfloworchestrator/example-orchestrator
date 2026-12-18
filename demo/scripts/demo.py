@@ -30,6 +30,7 @@ SRL_IFACE = "ethernet-" + LINUX_IFACE[1:].replace("-", "/")  # e1-2 -> ethernet-
 
 SERVICES = [
     "orchestrator",
+    "orchestrator-worker",
     "orchestrator-lso",
     "netbox",
     "network-mcp",

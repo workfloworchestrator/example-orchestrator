@@ -40,11 +40,35 @@ services:
       - ./docker:/home/orchestrator/etc:z
       - ./main.py:/home/orchestrator/main.py:z
       - ./wsgi.py:/home/orchestrator/wsgi.py:z
+      - ./celery_worker.py:/home/orchestrator/celery_worker.py:z
       - ./settings.py:/home/orchestrator/settings.py:z
       - ./graphql_utils:/home/orchestrator/graphql_utils:z
       - ./utils:/home/orchestrator/utils:z
       - ./services:/home/orchestrator/services:z
       - ./pyproject.toml:/home/orchestrator/pyproject.toml:z
+      - ./uv.lock:/home/orchestrator/uv.lock:z
+      - ./alembic.ini:/home/orchestrator/alembic.ini:z
+      - ./translations:/home/orchestrator/translations:z
+      - ./templates:/home/orchestrator/templates:z
+      - ./docker/orchestrator/.bashrc:/home/orchestrator/.bashrc:z
+      - ${CORE_DIR:-./docker/overrides/orchestrator-core}:/home/orchestrator/orchestrator-core:z
+
+  orchestrator-worker:
+    volumes:
+      - ./db:/home/orchestrator/db:z
+      - ./workflows:/home/orchestrator/workflows:z
+      - ./products:/home/orchestrator/products:z
+      - ./migrations:/home/orchestrator/migrations:z
+      - ./docker:/home/orchestrator/etc:z
+      - ./main.py:/home/orchestrator/main.py:z
+      - ./wsgi.py:/home/orchestrator/wsgi.py:z
+      - ./celery_worker.py:/home/orchestrator/celery_worker.py:z
+      - ./settings.py:/home/orchestrator/settings.py:z
+      - ./graphql_utils:/home/orchestrator/graphql_utils:z
+      - ./utils:/home/orchestrator/utils:z
+      - ./services:/home/orchestrator/services:z
+      - ./pyproject.toml:/home/orchestrator/pyproject.toml:z
+      - ./uv.lock:/home/orchestrator/uv.lock:z
       - ./alembic.ini:/home/orchestrator/alembic.ini:z
       - ./translations:/home/orchestrator/translations:z
       - ./templates:/home/orchestrator/templates:z

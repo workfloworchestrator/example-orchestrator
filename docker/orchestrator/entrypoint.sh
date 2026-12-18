@@ -28,17 +28,7 @@ setup() {
     python main.py index workflows
 }
 
-RELOAD_DIRS=(
-    --reload-dir db
-    --reload-dir graphql_utils
-    --reload-dir products
-    --reload-dir services
-    --reload-dir translations
-    --reload-dir utils
-    --reload-dir workflows
-)
-
-if [ -f ${CORE_OVERRIDE}/pyproject.toml ]; then
+install_core_override() {
     echo "⏭️ Use editable install of orchestrator-core"
 
     extras=""  # comma delimited list of extras
@@ -51,14 +41,40 @@ if [ -f ${CORE_OVERRIDE}/pyproject.toml ]; then
 
     echo "Installing with spec: '$install_spec'"
     uv pip install -e "$install_spec"
+}
 
-    setup
+RELOAD_DIRS=(
+    --reload-dir db
+    --reload-dir graphql_utils
+    --reload-dir products
+    --reload-dir services
+    --reload-dir translations
+    --reload-dir utils
+    --reload-dir workflows
+)
 
+core_override_active=0
+if [ -f ${CORE_OVERRIDE}/pyproject.toml ]; then
+    install_core_override
+    core_override_active=1
+fi
+
+# The worker only consumes tasks; database migrations and search indexes are the API's job.
+if [ "${1:-}" = "worker" ]; then
+    echo "▶ start celery worker"
+    exec python -m celery -A celery_worker worker \
+        -E \
+        --loglevel="${WORKER_LOG_LEVEL:-INFO}" \
+        --concurrency="${WORKER_CONCURRENCY:-2}" \
+        -Q "${WORKER_QUEUES:-new_tasks,resume_tasks,new_workflows,resume_workflows}"
+fi
+
+setup
+
+if [ "$core_override_active" = 1 ]; then
     uvicorn --host 0.0.0.0 --port 8080 ${UVICORN_ARGS:-} wsgi:app --reload --proxy-headers \
         --reload-dir $CORE_OVERRIDE "${RELOAD_DIRS[@]}"
 else
-    setup
-
     echo "⏭️ Use orchestrator-core as specified in pyproject.toml $(uv pip freeze | grep orchestrator-core)"
     uvicorn --host 0.0.0.0 --port 8080 ${UVICORN_ARGS:-} wsgi:app --reload --proxy-headers "${RELOAD_DIRS[@]}"
 fi
